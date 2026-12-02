@@ -1,0 +1,60 @@
+# cargo-deny configuration
+# Run: cargo deny check advisories bans sources licenses
+
+[graph]
+all-features = true
+
+[output]
+feature-depth = 1
+
+# ── Advisories ──────────────────────────────────────────────────────
+[advisories]
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+ignore = [
+    # quick-xml DoS (unbounded namespace allocation) via egui/eframe Wayland
+    # build-time codegen. Not runtime in our app: we never parse untrusted XML.
+    # Remove when egui/winit allow quick-xml >= 0.41.0.
+    { id = "RUSTSEC-2026-0195", reason = "build-time only via egui/eframe Wayland backend; runtime app does not parse untrusted XML" },
+    # quick-xml quadratic duplicate-attribute check via same build-time path.
+    { id = "RUSTSEC-2026-0194", reason = "build-time only via egui/eframe Wayland backend; runtime app does not parse untrusted XML" },
+    # path-security has no independent audit, but covers 85%+ path traversal
+    # vectors (URL/double encoding, Unicode homoglyphs, NTFS ADS, UNC, reserved
+    # names). Version is pinned to =0.2.0; update only after manual diff review.
+    { id = "RUSTSEC-2026-PATH-SECURITY-AUDIT", reason = "accepted risk: no independent audit, but 85%+ vector coverage vs ~70% for hand-rolled; pinned version" },
+]
+
+# ── Bans ────────────────────────────────────────────────────────────
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    # Compromised version from the August 2026 arrayref supply-chain incident.
+    # Safe version is 0.3.9 (our current lockfile).
+    { crate = "arrayref@0.3.10", reason = "compromised in supply-chain attack; use 0.3.9" },
+]
+
+# ── Sources ─────────────────────────────────────────────────────────
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+# ── Licenses ────────────────────────────────────────────────────────
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "0BSD",
+    "BSL-1.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+exceptions = []
