@@ -38,9 +38,11 @@ image = { version = "0.25", default-features = false, features = [
     "png", "jpeg", "gif", "bmp", "webp",
 ] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+material-icons = "0.3"
 
 [build-dependencies]
 slint-build = "1.18"
+material-icons = "0.3"
 
 [profile.dev.package.argon2]
 opt-level = 3
