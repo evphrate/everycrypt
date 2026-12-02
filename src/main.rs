@@ -5,6 +5,7 @@ mod crypto;
 slint::include_modules!();
 
 use chrono::{TimeZone, Utc};
+use material_icons::{icon_to_char, Icon};
 use slint::{Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -18,6 +19,7 @@ const MAX_PREVIEW_ALLOC: u64 = 256 * 1024 * 1024;
 const MAX_THUMB_BYTES: u64 = 32 * 1024 * 1024;
 const THUMB_PX: u32 = 192;
 const THUMB_CACHE_CAP: usize = 256;
+const UNDO_CAP: usize = 32;
 
 const CONTAINER_EMOJI: &[&str] = &[
     "\u{1F436}","\u{1F431}","\u{1F42D}","\u{1F439}","\u{1F430}","\u{1F98A}","\u{1F43B}","\u{1F43C}","\u{1F428}","\u{1F42F}",
@@ -50,6 +52,22 @@ fn containers_root() -> PathBuf {
 fn is_image_name(name: &str) -> bool {
     let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
     matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp")
+}
+
+fn icon_kind_index(name: &str) -> i32 {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "ico" | "tiff" | "avif" => 0,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v" | "mpg" => 1,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma" => 2,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => 3,
+        "pdf" => 4,
+        "rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "java" | "go" | "rb" | "php" | "html" | "css" | "json" | "xml" | "yaml" | "toml" | "sh" => 5,
+        "txt" | "md" | "log" | "ini" | "cfg" | "conf" => 6,
+        "exe" | "dll" | "so" | "bin" | "msi" | "app" | "deb" | "rpm" => 7,
+        "xls" | "xlsx" | "csv" | "ods" => 8,
+        _ => 9,
+    }
 }
 
 fn now_secs() -> u64 {
@@ -141,6 +159,22 @@ enum MenuKind { None, File(String), Folder(String), Container(usize) }
 #[derive(Clone, Debug)]
 enum PendingDelete { File(String), Folder(String), Container(usize) }
 
+#[derive(Clone, Debug)]
+enum ClipMode { Copy, Cut }
+
+#[derive(Clone, Debug)]
+struct Clipboard {
+    names: Vec<String>,
+    folder: String,
+    mode: ClipMode,
+}
+
+#[derive(Clone, Debug)]
+enum UndoOp {
+    Move { name: String, from: String, to: String },
+    Copy { name: String, folder: String },
+}
+
 struct ThumbBatch {
     generation: u64,
     folder: String,
@@ -166,6 +200,10 @@ struct State {
     pending_delete: Option<PendingDelete>,
     thumb_rx: Option<Receiver<ThumbBatch>>,
     thumb_generation: u64,
+    clipboard: Option<Clipboard>,
+    undo: Vec<UndoOp>,
+    selection: Vec<String>,
+    picker_target: Option<String>,
 }
 
 impl State {
@@ -175,6 +213,12 @@ impl State {
         self.thumbs.clear(); self.rename_original = None; self.rename_is_folder = false;
         self.menu_kind = MenuKind::None; self.pending_delete = None;
         self.thumb_rx = None; self.thumb_generation = self.thumb_generation.wrapping_add(1);
+        self.clipboard = None; self.undo.clear(); self.selection.clear();
+        self.picker_target = None;
+    }
+    fn push_undo(&mut self, op: UndoOp) {
+        self.undo.push(op);
+        if self.undo.len() > UNDO_CAP { self.undo.remove(0); }
     }
 }
 
@@ -188,7 +232,7 @@ fn show_menu(ui: &AppWindow, kind: &MenuKind, x: f32, y: f32, info1: String, inf
     let w = ui.window().size().width as f32 / sf;
     let h = ui.window().size().height as f32 / sf;
     ui.set_ctx_menu_x(x.max(0.0).min((w - 210.0).max(0.0)));
-    ui.set_ctx_menu_y(y.max(0.0).min((h - 250.0).max(0.0)));
+    ui.set_ctx_menu_y(y.max(0.0).min((h - 280.0).max(0.0)));
 }
 
 fn hide_menu(ui: &AppWindow, state: &Rc<RefCell<State>>) {
@@ -213,6 +257,7 @@ fn install_ctx(ui: &AppWindow, state: &Rc<RefCell<State>>, dir: PathBuf,
         s.unlocked = Some(meta);
         s.ctx = Some(Ctx { dir, password, pepper_mode: mode, pepper_hint: hint, folder: String::new() });
         s.thumbs.clear(); s.unlock_locked_until = None; s.menu_kind = MenuKind::None;
+        s.clipboard = None; s.undo.clear(); s.selection.clear();
     }
     ui.set_unlock_password("".into()); ui.set_unlock_error("".into());
     ui.set_unlock_locked(false); ui.set_status("".into()); ui.set_screen(3);
@@ -233,7 +278,7 @@ fn try_duress_unlock(ui: &AppWindow, state: &Rc<RefCell<State>>, real_dir: &std:
 }
 
 fn breadcrumb_segments(folder: &str) -> Vec<(String, i32)> {
-    let mut segs = vec![("\u{1F3E0}".to_string(), 0i32)];
+    let mut segs = vec![("".to_string(), 0i32)];
     if !folder.is_empty() {
         for (i, p) in folder.split('/').enumerate() { segs.push((p.to_string(), (i + 1) as i32)); }
     }
@@ -300,7 +345,7 @@ fn ask_delete(ui: &AppWindow, state: &Rc<RefCell<State>>, target: PendingDelete)
             if let Some(c) = state.borrow().ctx() {
                 let full = if c.folder.is_empty() { n.clone() } else { format!("{}/{}", c.folder, n) };
                 if let Ok((fo, fi, by)) = crypto::folder_subtree_stats(&c.dir, &full, &c.password, c.pepper_mode, &c.pepper_hint) {
-                    msg = format!("\"{n}\" will be permanently removed.\n\n{fo} folder(s), {fi} file(s), {} total.", format_size(by));
+                    msg = format!("\"{n}\"\n{fo} folder(s), {fi} file(s), {} total.", format_size(by));
                 }
             }
             message = msg;
@@ -308,7 +353,7 @@ fn ask_delete(ui: &AppWindow, state: &Rc<RefCell<State>>, target: PendingDelete)
         PendingDelete::Container(idx) => {
             title = "Delete container?".to_string();
             let nm = state.borrow().containers.get(*idx).map(|(_, n)| n.clone()).unwrap_or_default();
-            message = format!("\"{nm}\" and ALL contents will be destroyed.\n\nCannot be undone.");
+            message = format!("\"{nm}\" and ALL contents will be destroyed.");
         }
     }
     state.borrow_mut().pending_delete = Some(target);
@@ -353,12 +398,109 @@ fn dismiss_pending(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     if state.borrow_mut().pending_delete.take().is_some() { ui.set_confirm_open(false); }
 }
 
+fn sync_selection(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let (sel, names) = {
+        let s = state.borrow();
+        let order = ui.get_file_list();
+        let mut names: Vec<String> = Vec::new();
+        for i in 0..order.row_count() {
+            if let Some(n) = order.row_data(i) { names.push(n.to_string()); }
+        }
+        (s.selection.clone(), names)
+    };
+    let flags: Vec<bool> = names.iter().map(|n| sel.contains(n)).collect();
+    ui.set_selected_flags(ModelRc::new(VecModel::from(flags)));
+}
+fn do_move(ui: &AppWindow, state: &Rc<RefCell<State>>, name: &str, to: &str) {
+    let Some(c) = state.borrow().ctx() else { return };
+    if c.folder == to { return; }
+    match crypto::move_file_in_container(&c.dir, name, &c.folder, to, &c.password, c.pepper_mode, &c.pepper_hint) {
+        Ok(()) => {
+            state.borrow_mut().push_undo(UndoOp::Move { name: name.to_string(), from: c.folder.clone(), to: to.to_string() });
+            state.borrow_mut().thumbs.clear();
+            reload_meta(ui, state);
+            load_container_view(ui, state);
+            ui.set_status(format!("Moved to {}", if to.is_empty() { "root" } else { to }).into());
+        }
+        Err(e) => ui.set_status(format!("Move failed: {e}").into()),
+    }
+}
+
+fn do_paste(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let (clip, c) = { let s = state.borrow(); (s.clipboard.clone(), s.ctx()) };
+    let (Some(clip), Some(c)) = (clip, c) else { return };
+    let mut ok = 0usize;
+    let mut last_err = String::new();
+    for name in &clip.names {
+        let r = match clip.mode {
+            ClipMode::Copy => crypto::copy_file_in_container(&c.dir, name, &clip.folder, &c.folder, &c.password, c.pepper_mode, &c.pepper_hint),
+            ClipMode::Cut => crypto::move_file_in_container(&c.dir, name, &clip.folder, &c.folder, &c.password, c.pepper_mode, &c.pepper_hint),
+        };
+        match r {
+            Ok(()) => {
+                ok += 1;
+                let op = match clip.mode {
+                    ClipMode::Copy => UndoOp::Copy { name: name.clone(), folder: c.folder.clone() },
+                    ClipMode::Cut => UndoOp::Move { name: name.clone(), from: clip.folder.clone(), to: c.folder.clone() },
+                };
+                state.borrow_mut().push_undo(op);
+            }
+            Err(e) => last_err = format!("{e}"),
+        }
+    }
+    if matches!(clip.mode, ClipMode::Cut) && ok > 0 { state.borrow_mut().clipboard = None; }
+    state.borrow_mut().thumbs.clear();
+    reload_meta(ui, state);
+    load_container_view(ui, state);
+    if ok > 0 { ui.set_status(format!("Pasted {ok} item(s)").into()); }
+    else if !last_err.is_empty() { ui.set_status(format!("Paste failed: {last_err}").into()); }
+}
+
+fn do_undo(ui: &AppWindow, state: &Rc<RefCell<State>>) {
+    let op = state.borrow_mut().undo.pop();
+    let Some(op) = op else { ui.set_status("Nothing to undo".into()); return };
+    let Some(c) = state.borrow().ctx() else { return };
+    let r = match &op {
+        UndoOp::Move { name, from, to } => crypto::move_file_in_container(&c.dir, name, to, from, &c.password, c.pepper_mode, &c.pepper_hint),
+        UndoOp::Copy { name, folder } => crypto::delete_file_from_container(&c.dir, name, folder, &c.password, c.pepper_mode, &c.pepper_hint),
+    };
+    match r {
+        Ok(()) => { state.borrow_mut().thumbs.clear(); reload_meta(ui, state); load_container_view(ui, state); ui.set_status("Undone".into()); }
+        Err(e) => ui.set_status(format!("Undo failed: {e}").into()),
+    }
+}
+
+fn open_picker(ui: &AppWindow, state: &Rc<RefCell<State>>, name: String) {
+    let folders: Vec<String> = {
+        let s = state.borrow();
+        let Some(meta) = &s.unlocked else { return };
+        meta.folders.clone()
+    };
+    let mut labels: Vec<slint::SharedString> = vec!["/ (root)".into()];
+    let mut paths: Vec<slint::SharedString> = vec!["".into()];
+    for f in folders {
+        labels.push(slint::SharedString::from(format!("/{f}")));
+        paths.push(slint::SharedString::from(f.as_str()));
+    }
+    state.borrow_mut().picker_target = Some(name);
+    ui.set_picker_labels(ModelRc::new(VecModel::from(labels)));
+    ui.set_picker_paths(ModelRc::new(VecModel::from(paths)));
+    ui.set_picker_open(true);
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     std::panic::set_hook(Box::new(|info| {
         let msg = format!("PANIC: {info}\n{:?}", std::backtrace::Backtrace::capture());
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
-                let _ = std::fs::write(dir.join("everycrypt_panic.log"), &msg);
+                let log = dir.join("everycrypt_panic.log");
+                if std::fs::write(&log, &msg).is_ok() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o600));
+                    }
+                }
             }
         }
         #[cfg(target_os = "windows")]
@@ -383,7 +525,32 @@ fn main() -> Result<(), slint::PlatformError> {
         rename_original: None, rename_is_folder: false, delete_original: false,
         menu_kind: MenuKind::None, pending_delete: None,
         thumb_rx: None, thumb_generation: 0,
+        clipboard: None, undo: Vec::new(), selection: Vec::new(), picker_target: None,
     }));
+
+     ui.set_ic_folder(slint::SharedString::from(icon_to_char(Icon::Folder).to_string()));
+    ui.set_ic_file(slint::SharedString::from(icon_to_char(Icon::InsertDriveFile).to_string()));
+    ui.set_ic_home(slint::SharedString::from(icon_to_char(Icon::Home).to_string()));
+    ui.set_ic_back(slint::SharedString::from(icon_to_char(Icon::ArrowBack).to_string()));
+    ui.set_ic_save(slint::SharedString::from(icon_to_char(Icon::Save).to_string()));
+    ui.set_ic_up(slint::SharedString::from(icon_to_char(Icon::ArrowUpward).to_string()));
+    ui.set_ic_more(slint::SharedString::from(icon_to_char(Icon::MoreVert).to_string()));
+    ui.set_ic_copy(slint::SharedString::from(icon_to_char(Icon::ContentCopy).to_string()));
+    ui.set_ic_cut(slint::SharedString::from(icon_to_char(Icon::ContentCut).to_string()));
+    ui.set_ic_paste(slint::SharedString::from(icon_to_char(Icon::ContentPaste).to_string()));
+    ui.set_ic_move(slint::SharedString::from(icon_to_char(Icon::DriveFileMove).to_string()));
+    ui.set_ic_preview(slint::SharedString::from(icon_to_char(Icon::Visibility).to_string()));
+    ui.set_ic_rename(slint::SharedString::from(icon_to_char(Icon::Edit).to_string()));
+    ui.set_ic_delete(slint::SharedString::from(icon_to_char(Icon::Delete).to_string()));
+    ui.set_ic_image(slint::SharedString::from(icon_to_char(Icon::Image).to_string()));
+    ui.set_ic_video(slint::SharedString::from(icon_to_char(Icon::VideoFile).to_string()));
+    ui.set_ic_audio(slint::SharedString::from(icon_to_char(Icon::AudioFile).to_string()));
+    ui.set_ic_archive(slint::SharedString::from(icon_to_char(Icon::FolderZip).to_string()));
+    ui.set_ic_pdf(slint::SharedString::from(icon_to_char(Icon::PictureAsPdf).to_string()));
+    ui.set_ic_code(slint::SharedString::from(icon_to_char(Icon::Code).to_string()));
+    ui.set_ic_text(slint::SharedString::from(icon_to_char(Icon::Description).to_string()));
+    ui.set_ic_exe(slint::SharedString::from(icon_to_char(Icon::Terminal).to_string()));
+    ui.set_ic_table(slint::SharedString::from(icon_to_char(Icon::TableChart).to_string()));
 
     refresh_containers_ui(&ui, &state);
 
@@ -475,13 +642,13 @@ fn main() -> Result<(), slint::PlatformError> {
       ui.on_set_sort_mode(move |m| { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); s.borrow_mut().sort_mode = m; u.set_sort_mode(m); load_container_view(&u, &s); }); }
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_go_up(move || { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); if let Some(c) = s.borrow_mut().ctx.as_mut() { match c.folder.rfind('/') { Some(p) => c.folder.truncate(p), None => c.folder.clear() } } load_container_view(&u, &s); }); }
+      ui.on_go_up(move || { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); if let Some(c) = s.borrow_mut().ctx.as_mut() { match c.folder.rfind('/') { Some(p) => c.folder.truncate(p), None => c.folder.clear() } } s.borrow_mut().selection.clear(); sync_selection(&u, &s); load_container_view(&u, &s); }); }
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_enter_folder(move |f| { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); { let mut st = s.borrow_mut(); let Some(c) = st.ctx.as_mut() else { return }; c.folder = if c.folder.is_empty() { f.to_string() } else { format!("{}/{}", c.folder, f) }; } load_container_view(&u, &s); }); }
+      ui.on_enter_folder(move |f| { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); { let mut st = s.borrow_mut(); let Some(c) = st.ctx.as_mut() else { return }; c.folder = if c.folder.is_empty() { f.to_string() } else { format!("{}/{}", c.folder, f) }; st.selection.clear(); } sync_selection(&u, &s); load_container_view(&u, &s); }); }
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_navigate_to_depth(move |d| { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); { let mut st = s.borrow_mut(); let Some(c) = st.ctx.as_mut() else { return }; if d <= 0 { c.folder.clear(); } else { let parts: Vec<&str> = c.folder.split('/').collect(); let k = (d as usize).min(parts.len()); c.folder = parts[..k].join("/"); } } load_container_view(&u, &s); }); }
+      ui.on_navigate_to_depth(move |d| { let Some(u) = w.upgrade() else { return }; dismiss_pending(&u, &s); hide_menu(&u, &s); { let mut st = s.borrow_mut(); let Some(c) = st.ctx.as_mut() else { return }; if d <= 0 { c.folder.clear(); } else { let parts: Vec<&str> = c.folder.split('/').collect(); let k = (d as usize).min(parts.len()); c.folder = parts[..k].join("/"); } st.selection.clear(); } sync_selection(&u, &s); load_container_view(&u, &s); }); }
 
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_preview_file(move |name| {
@@ -494,8 +661,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     u.set_preview_image(buffer_to_image(image_to_buffer(&img)));
                     u.set_preview_name(name.clone());
                     s.borrow_mut().preview_source = Some(name.to_string());
-                    u.set_preview_open(true);
-                    u.set_status("".into());
+                    u.set_preview_open(true); u.set_status("".into());
                 }
                 None => u.set_status("Not an image".into()),
             },
@@ -504,14 +670,9 @@ fn main() -> Result<(), slint::PlatformError> {
       }); }
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_close_preview(move || {
-        let Some(u) = w.upgrade() else { return };
-        u.set_preview_image(Image::default());
-        u.set_preview_name("".into());
-        u.set_preview_open(false);
-        s.borrow_mut().preview_source = None;
-      }); }
+      ui.on_close_preview(move || { let Some(u) = w.upgrade() else { return }; u.set_preview_image(Image::default()); u.set_preview_name("".into()); u.set_preview_open(false); s.borrow_mut().preview_source = None; }); }
 
+    // Forced Escape: always locks, regardless of focus or open dialogs.
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_escape_pressed(move || {
         let Some(u) = w.upgrade() else { return };
@@ -521,6 +682,8 @@ fn main() -> Result<(), slint::PlatformError> {
         u.set_confirm_open(false);
         u.set_rename_modal_open(false);
         u.set_folder_modal_open(false);
+        u.set_picker_open(false);
+        u.set_drag_active(false);
         hide_menu(&u, &s);
         s.borrow_mut().lock();
         u.set_thumbs_loading(false);
@@ -574,14 +737,24 @@ fn main() -> Result<(), slint::PlatformError> {
         }
       }); }
 
+    // ---- context menu open ----
+        { let w = ui.as_weak(); let s = state.clone();
+      ui.on_open_file_menu(move |x, y, name, size, created| {
+        let Some(u) = w.upgrade() else { return };
+        let k = MenuKind::File(name.to_string());
+        s.borrow_mut().menu_kind = k.clone();
+        u.set_ctx_target(name.clone());
+        show_menu(&u, &k, x, y, format!("Created: {created}"), format!("Size: {size}"));
+      }); }
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_open_file_menu(move |x, y, name, size, created| { let Some(u) = w.upgrade() else { return }; let k = MenuKind::File(name.to_string()); s.borrow_mut().menu_kind = k.clone(); show_menu(&u, &k, x, y, format!("Created: {created}"), format!("Size: {size}")); }); }
+      ui.on_open_file_menu(move |x, y, name, size, created| { let Some(u) = w.upgrade() else { return }; let k = MenuKind::File(name.to_string()); s.borrow_mut().menu_kind = k.clone(); u.set_ctx_target(name.clone()); show_menu(&u, &k, x, y, format!("Created: {created}"), format!("Size: {size}")); }); }
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_open_folder_menu(move |x, y, name, created| { let Some(u) = w.upgrade() else { return }; let k = MenuKind::Folder(name.to_string()); s.borrow_mut().menu_kind = k.clone(); let info = if created.is_empty() { "Folder".to_string() } else { format!("Created: {created}") }; show_menu(&u, &k, x, y, info, String::new()); }); }
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_open_container_menu(move |x, y, idx| { let Some(u) = w.upgrade() else { return }; if s.borrow().containers.get(idx as usize).is_none() { return; } let k = MenuKind::Container(idx as usize); s.borrow_mut().menu_kind = k.clone(); show_menu(&u, &k, x, y, "Container".to_string(), String::new()); }); }
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_close_context_menu(move || { let Some(u) = w.upgrade() else { return }; hide_menu(&u, &s); }); }
+
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_menu_open(move || { let Some(u) = w.upgrade() else { return }; let k = s.borrow().menu_kind.clone(); hide_menu(&u, &s); match k { MenuKind::File(n) => u.invoke_preview_file(n.into()), MenuKind::Folder(n) => u.invoke_enter_folder(n.into()), MenuKind::Container(i) => u.invoke_select_container(i as i32), MenuKind::None => {} } }); }
     { let w = ui.as_weak(); let s = state.clone();
@@ -598,6 +771,80 @@ fn main() -> Result<(), slint::PlatformError> {
       ui.on_thumbs_ready(move || { let Some(u) = w.upgrade() else { return }; drain_thumbs(&u, &s); }); }
     { let w = ui.as_weak(); let s = state.clone();
       ui.on_save_preview(move || { let Some(u) = w.upgrade() else { return }; let (src, c) = { let st = s.borrow(); let Some(src) = st.preview_source.clone() else { return }; let Some(c) = st.ctx() else { return }; (src, c) }; let Some(t) = rfd::FileDialog::new().set_file_name(&src).save_file() else { return }; match crypto::extract_file_to(&c.dir, &src, &c.folder, &t, &c.password, c.pepper_mode, &c.pepper_hint) { Ok(()) => u.set_status(format!("Saved: {}", t.display()).into()), Err(e) => u.set_status(format!("{e}").into()) } }); }
+
+    // ---- clipboard / move / undo ----
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_clip_copy(move || {
+        let Some(u) = w.upgrade() else { return };
+        let (names, folder) = { let st = s.borrow(); let Some(c) = st.ctx() else { return }; (st.selection.clone(), c.folder.clone()) };
+        if names.is_empty() { return; }
+        let n = names.len();
+        s.borrow_mut().clipboard = Some(Clipboard { names, folder, mode: ClipMode::Copy });
+        u.set_status(format!("Copied {n} item(s)").into());
+      }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_clip_cut(move || {
+        let Some(u) = w.upgrade() else { return };
+        let (names, folder) = { let st = s.borrow(); let Some(c) = st.ctx() else { return }; (st.selection.clone(), c.folder.clone()) };
+        if names.is_empty() { return; }
+        let n = names.len();
+        s.borrow_mut().clipboard = Some(Clipboard { names, folder, mode: ClipMode::Cut });
+        u.set_status(format!("Cut {n} item(s)").into());
+      }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_clip_paste(move || { let Some(u) = w.upgrade() else { return }; do_paste(&u, &s); }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_undo_last(move || { let Some(u) = w.upgrade() else { return }; do_undo(&u, &s); }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_select_all(move || {
+        let Some(u) = w.upgrade() else { return };
+        let names = { let st = s.borrow(); let Some(meta) = &st.unlocked else { return }; let Some(c) = st.ctx() else { return };
+            meta.files.iter().filter(|f| f.parent_folder == c.folder).map(|f| f.original_name.clone()).collect::<Vec<_>>() };
+        s.borrow_mut().selection = names;
+        sync_selection(&u, &s);
+      }); }
+
+ 
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_drop_commit(move |name, target| {
+        let Some(u) = w.upgrade() else { return };
+        if name.is_empty() || target.is_empty() { return; }
+        let t = target.to_string();
+        let resolved = if t == "@root" {
+            String::new()
+        } else if let Some(d) = t.strip_prefix("@depth:") {
+            let depth: usize = d.parse().unwrap_or(0);
+            let st = s.borrow();
+            let Some(c) = st.ctx() else { return };
+            if depth == 0 { String::new() }
+            else { let parts: Vec<&str> = c.folder.split('/').collect(); let k = depth.min(parts.len()); parts[..k].join("/") }
+        } else if let Some(f) = t.strip_prefix("@folder:") {
+            let st = s.borrow();
+            let Some(c) = st.ctx() else { return };
+            if c.folder.is_empty() { f.to_string() } else { format!("{}/{}", c.folder, f) }
+        } else { return };
+        do_move(&u, &s, name.as_str(), &resolved);
+      }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_open_move_picker(move |name| { let Some(u) = w.upgrade() else { return }; hide_menu(&u, &s); open_picker(&u, &s, name.to_string()); }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_picker_choose(move |path| {
+        let Some(u) = w.upgrade() else { return };
+        let name = s.borrow_mut().picker_target.take();
+        u.set_picker_open(false);
+        let Some(name) = name else { return };
+        do_move(&u, &s, &name, path.as_str());
+      }); }
+
+    { let w = ui.as_weak(); let s = state.clone();
+      ui.on_picker_cancel(move || { let Some(u) = w.upgrade() else { return }; s.borrow_mut().picker_target = None; u.set_picker_open(false); }); }
 
     ui.run()
 }
@@ -646,12 +893,14 @@ fn load_container_view(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     let mut ftimes: Vec<slint::SharedString> = Vec::new();
     let mut thumbs: Vec<Image> = Vec::new();
     let mut is_img: Vec<bool> = Vec::new();
+    let mut kinds: Vec<i32> = Vec::new();
     let mut need: Vec<String> = Vec::new();
     { let mut s = state.borrow_mut();
       for (name, size, created) in &entries {
           fnames.push(slint::SharedString::from(name.as_str()));
           fsizes.push(slint::SharedString::from(format_size(*size)));
           ftimes.push(slint::SharedString::from(format_time(*created)));
+          kinds.push(icon_kind_index(name));
           let ok = is_image_name(name); is_img.push(ok);
           if !ok { thumbs.push(Image::default()); continue; }
           let key = format!("{}/{}", current, name);
@@ -665,6 +914,8 @@ fn load_container_view(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     ui.set_file_times(ModelRc::new(VecModel::from(ftimes)));
     ui.set_thumbnails(ModelRc::new(VecModel::from(thumbs)));
     ui.set_file_is_image(ModelRc::new(VecModel::from(is_img)));
+    ui.set_file_kinds(ModelRc::new(VecModel::from(kinds)));
     ui.set_view_mode(view_mode); ui.set_sort_mode(sort_mode);
     if !need.is_empty() { spawn_thumb_worker(ui, state, &ctx, need); } else { ui.set_thumbs_loading(false); }
+    sync_selection(ui, state);
 }
