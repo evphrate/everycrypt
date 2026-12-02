@@ -609,10 +609,18 @@ fn main() -> Result<(), slint::PlatformError> {
       }); }
 
     { let w = ui.as_weak();
-      ui.on_go_create(move || { let Some(u) = w.upgrade() else { return }; u.set_new_name("".into()); u.set_new_password("".into()); u.set_new_password_confirm("".into()); u.set_create_error("".into()); u.set_security_level(1); u.set_duress_enabled(false); u.set_duress_target("".into()); u.set_duress_password("".into()); u.set_delete_original(false); u.set_screen(2); }); }
+      ui.on_go_create(move || { let Some(u) = w.upgrade() else { return }; u.set_new_name("".into()); u.set_new_password("".into()); u.set_new_password_confirm("".into()); u.set_create_error("".into()); u.set_security_level(1); u.set_duress_enabled(false); u.set_duress_target("".into()); u.set_duress_password("".into()); u.set_decoy_name("".into()); u.set_delete_original(false); u.set_screen(2); }); }
+
+    { let w = ui.as_weak();
+      ui.on_pick_decoy_folder(move || {
+        let Some(u) = w.upgrade() else { return };
+        if let Some(p) = rfd::FileDialog::new().pick_folder() {
+            u.set_duress_target(slint::SharedString::from(p.to_string_lossy().as_ref()));
+        }
+      }); }
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_do_create(move |name, pw, pw2, level, duress, dt, dp, del| {
+      ui.on_do_create(move |name, pw, pw2, level, duress, dt, dp, dn, del| {
         let Some(u) = w.upgrade() else { return };
         let name = name.trim().to_string(); let pw = Zeroizing::new(pw.to_string()); let pw2 = Zeroizing::new(pw2.to_string());
         u.set_create_error("".into());
@@ -623,7 +631,21 @@ fn main() -> Result<(), slint::PlatformError> {
         let cfg = crypto::Config { argon2_m_kib: m, argon2_t: t, argon2_p: p, ..Default::default() };
         match crypto::create_container_with_config(&base, &name, &pw, false, level as u8, crypto::PEPPER_NONE, "", None, &cfg) {
             Ok(dir) => {
-                if duress && !dt.is_empty() && !dp.is_empty() { let _ = crypto::set_duress_config(&dir, true, dp.trim(), 0, dt.trim()); }
+                if duress && !dt.is_empty() && !dp.is_empty() {
+                    let parent = std::path::Path::new(dt.trim());
+                    let name = dn.trim().to_string();
+                    if name.is_empty() {
+                        u.set_status("Second bottom needs a folder name.".into());
+                        s.borrow_mut().delete_original = del;
+                        u.set_new_password("".into()); u.set_new_password_confirm("".into()); u.set_duress_password("".into());
+                        u.set_screen(0); refresh_containers_ui(&u, &s);
+                        return;
+                    }
+                    match crypto::create_second_bottom(&dir, parent, &name, dp.trim(), level as u8, &cfg) {
+                        Ok(decoy) => { u.set_status(format!("Second bottom ready at {}", decoy.display()).into()); }
+                        Err(e) => { u.set_status(format!("Second bottom failed: {e}").into()); }
+                    }
+                }
                 s.borrow_mut().delete_original = del;
                 u.set_new_password("".into()); u.set_new_password_confirm("".into()); u.set_duress_password("".into());
                 u.set_screen(0); refresh_containers_ui(&u, &s);
@@ -811,24 +833,32 @@ fn main() -> Result<(), slint::PlatformError> {
  
 
     { let w = ui.as_weak(); let s = state.clone();
-      ui.on_drop_commit(move |name, target| {
+      ui.on_drop_commit(move |name, target, source| {
         let Some(u) = w.upgrade() else { return };
         if name.is_empty() || target.is_empty() { return; }
         let t = target.to_string();
+        let src = source.to_string();
         let resolved = if t == "@root" {
             String::new()
         } else if let Some(d) = t.strip_prefix("@depth:") {
             let depth: usize = d.parse().unwrap_or(0);
-            let st = s.borrow();
-            let Some(c) = st.ctx() else { return };
             if depth == 0 { String::new() }
-            else { let parts: Vec<&str> = c.folder.split('/').collect(); let k = depth.min(parts.len()); parts[..k].join("/") }
+            else { let parts: Vec<&str> = src.split('/').collect(); let k = depth.min(parts.len()); parts[..k].join("/") }
         } else if let Some(f) = t.strip_prefix("@folder:") {
-            let st = s.borrow();
-            let Some(c) = st.ctx() else { return };
-            if c.folder.is_empty() { f.to_string() } else { format!("{}/{}", c.folder, f) }
+            if src.is_empty() { f.to_string() } else { format!("{}/{}", src, f) }
         } else { return };
-        do_move(&u, &s, name.as_str(), &resolved);
+        let Some(c) = s.borrow().ctx() else { return };
+        if src == resolved { return; }
+        match crypto::move_file_in_container(&c.dir, name.as_str(), &src, &resolved, &c.password, c.pepper_mode, &c.pepper_hint) {
+            Ok(()) => {
+                s.borrow_mut().push_undo(UndoOp::Move { name: name.to_string(), from: src, to: resolved.clone() });
+                s.borrow_mut().thumbs.clear();
+                reload_meta(&u, &s);
+                load_container_view(&u, &s);
+                u.set_status(format!("Moved to {}", if resolved.is_empty() { "root" } else { &resolved }).into());
+            }
+            Err(e) => u.set_status(format!("Move failed: {e}").into()),
+        }
       }); }
 
     { let w = ui.as_weak(); let s = state.clone();
@@ -916,6 +946,7 @@ fn load_container_view(ui: &AppWindow, state: &Rc<RefCell<State>>) {
     ui.set_file_is_image(ModelRc::new(VecModel::from(is_img)));
     ui.set_file_kinds(ModelRc::new(VecModel::from(kinds)));
     ui.set_view_mode(view_mode); ui.set_sort_mode(sort_mode);
+    ui.set_current_folder(slint::SharedString::from(current.as_str()));
     if !need.is_empty() { spawn_thumb_worker(ui, state, &ctx, need); } else { ui.set_thumbs_loading(false); }
     sync_selection(ui, state);
 }
