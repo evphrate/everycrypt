@@ -551,6 +551,22 @@ fn random_array<const N: usize>() -> [u8; N] {
     a
 }
 
+fn icon_kind_index(name: &str) -> i32 {
+    let ext = name.rsplit('.').next().unwrap_or("").to_lowercase();
+    match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp" | "svg" | "ico" | "tiff" | "avif" => 0,
+        "mp4" | "mkv" | "avi" | "mov" | "webm" | "flv" | "wmv" | "m4v" | "mpg" => 1,
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" | "aac" | "opus" | "wma" => 2,
+        "zip" | "rar" | "7z" | "tar" | "gz" | "bz2" | "xz" | "zst" => 3,
+        "pdf" => 4,
+        "rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "java" | "go" | "rb" | "php" | "html" | "css" | "json" | "xml" | "yaml" | "toml" | "sh" => 5,
+        "txt" | "md" | "log" | "ini" | "cfg" | "conf" => 6,
+        "exe" | "dll" | "so" | "bin" | "msi" | "app" | "deb" | "rpm" => 7,
+        "xls" | "xlsx" | "csv" | "ods" => 8,
+        _ => 9,
+    }
+}
+
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -1710,7 +1726,112 @@ pub fn rename_file_in_container(
     session.save_meta(dir, &meta)?;
     Ok(())
 }
+/// Move a file to another folder. Metadata-only: the blob is untouched.
+pub fn move_file_in_container(
+    dir: &Path,
+    filename: &str,
+    from_folder: &str,
+    to_folder: &str,
+    password: &str,
+    pepper_mode: u8,
+    pepper_hint: &str,
+) -> Result<()> {
+    let (mut session, mut meta) = open_session(dir, password, pepper_mode, pepper_hint)?;
+    let from = sanitize_parent(from_folder)?;
+    let to = sanitize_parent(to_folder)?;
 
+    if from == to {
+        return Ok(());
+    }
+    if !to.is_empty() && !meta.folders.iter().any(|f| f == &to) {
+        return Err(Error::Format(format!("target folder does not exist: {to}")));
+    }
+    if meta.files.iter().any(|f| f.original_name == filename && f.parent_folder == to) {
+        return Err(Error::Format(format!("file exists in target: {filename}")));
+    }
+
+    let entry = meta.files.iter_mut()
+        .find(|f| f.original_name == filename && f.parent_folder == from)
+        .ok_or_else(|| Error::Format(format!("no such file: {filename}")))?;
+    entry.parent_folder = to;
+
+    meta.validate()?;
+    session.save_meta(dir, &meta)?;
+    Ok(())
+}
+
+/// Copy a file into another folder under a new stored name.
+/// Re-encrypts with fresh nonce and target-bound AAD.
+pub fn copy_file_in_container(
+    dir: &Path,
+    filename: &str,
+    from_folder: &str,
+    to_folder: &str,
+    password: &str,
+    pepper_mode: u8,
+    pepper_hint: &str,
+) -> Result<()> {
+    let (mut session, mut meta) = open_session(dir, password, pepper_mode, pepper_hint)?;
+    let cfg = session.cfg.clone();
+    let from = sanitize_parent(from_folder)?;
+    let to = sanitize_parent(to_folder)?;
+
+    if !to.is_empty() && !meta.folders.iter().any(|f| f == &to) {
+        return Err(Error::Format(format!("target folder does not exist: {to}")));
+    }
+    if meta.files.iter().any(|f| f.original_name == filename && f.parent_folder == to) {
+        return Err(Error::Format(format!("file exists in target: {filename}")));
+    }
+
+    let src = meta.files.iter()
+        .find(|f| f.original_name == filename && f.parent_folder == from)
+        .ok_or_else(|| Error::Format(format!("no such file: {filename}")))?
+        .clone();
+    validate_stored_name(&src.stored_name)?;
+
+    // Decrypt source with its own AAD.
+    let blob = fs::read(blob_dir(dir).join(&src.stored_name))?;
+    let aad_src = blob_aad(&meta.container_id, &src.stored_name);
+    let (_, pt) = decrypt_with_keys(&blob, &aad_src, session.keys_mut(), None, cfg.max_file_size)?;
+    verify_entry_payload(&src, &pt)?;
+
+    // Fresh blob for the copy.
+    let new_stored = format!("{}.ec", random_string(16));
+    validate_stored_name(&new_stored)?;
+    create_private_dir_all(&blob_dir(dir))?;
+
+    let mut salt = [0u8; SALT_LEN];
+    salt.copy_from_slice(session.salt_bytes());
+    let nonce_prefix = random_array::<NONCE_PREFIX_LEN>();
+    let aad_dst = blob_aad(&meta.container_id, &new_stored);
+
+    let new_blob = encrypt_with_keys(
+        &src.original_name, &pt, &aad_dst, &cfg, &salt, &nonce_prefix, session.keys_mut(),
+    )?;
+
+    let dst_path = blob_dir(dir).join(&new_stored);
+    let mut tmp = NamedTempFile::new_in(blob_dir(dir))?;
+    tmp.write_all(&new_blob)?;
+    tmp.flush()?;
+    commit_tmp(tmp, &dst_path)?;
+    let _ = restrict_perms(&dst_path);
+
+    let digest = Sha256::digest(&pt).to_vec();
+    meta.files.push(FileEntry {
+        original_name: src.original_name,
+        stored_name: new_stored,
+        parent_folder: to,
+        size: pt.len() as u64,
+        created: now_secs(),
+        sha256: digest,
+    });
+
+    if let Err(e) = session.save_meta(dir, &meta) {
+        let _ = shred_and_remove(&dst_path);
+        return Err(e);
+    }
+    Ok(())
+}
 pub fn rename_folder_in_container(
     dir: &Path, old_path: &str, new_name: &str, password: &str, pepper_mode: u8, pepper_hint: &str,
 ) -> Result<()> {
