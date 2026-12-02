@@ -49,9 +49,10 @@ export component AppWindow inherits Window {
     callback refresh-containers();
     callback select-container(int);
     callback go-create();
+    callback pick-decoy-folder();
     callback back-to-menu();
     callback do-unlock(string);
-    callback do-create(string,string,string,int,bool,string,string,bool);
+    callback do-create(string,string,string,int,bool,string,string,string,bool);
     callback set-view-mode(int);
     callback set-sort-mode(int);
     callback go-up();
@@ -62,7 +63,7 @@ export component AppWindow inherits Window {
     callback open-folder-modal();
     callback open-rename-modal(string, bool);
     callback thumbs-ready();
-    callback drop-commit(string, string);
+    callback drop-commit(string, string, string);
     callback open-move-picker(string);
     callback folder-modal-input-changed(string);
     callback cancel-folder-modal();
@@ -139,6 +140,8 @@ export component AppWindow inherits Window {
     in-out property <bool> drag-active: false;
     in-out property <string> drag-name: "";
     in-out property <string> drag-source: "";
+    in property <string> current-folder: "";
+    in-out property <string> decoy-name: "";
     in-out property <string> drop-target: "";
     in-out property <bool> drop-valid: false;
     in-out property <string> ctx-target: "";
@@ -293,14 +296,19 @@ export component AppWindow inherits Window {
                     ComboBox { width: 280px; height: 32px; model: ["1 - Standard (64 MiB)","2 - High (128 MiB)","3 - Maximum (256 MiB)"]; current-index <=> root.security-level; }
                 }
                 CheckBox { text: "Delete original files after adding"; checked <=> root.delete-original; }
-                CheckBox { text: "Configure duress container"; checked <=> root.duress-enabled; }
+                CheckBox { text: "Create hidden second bottom"; checked <=> root.duress-enabled; }
                 if root.duress-enabled : VerticalLayout { spacing: 8px;
-                    LineEdit { placeholder-text: "Duress path (sibling)"; text <=> root.duress-target; }
-                    LineEdit { placeholder-text: "Duress password"; input-type: password; text <=> root.duress-password; }
+                    Text { text: "A separate decoy container will be created in the folder you pick. Its password opens the decoy instead of this vault."; color: root.c-dim; font-size: 11px; wrap: word-wrap; }
+                    HorizontalLayout { spacing: 8px;
+                        LineEdit { placeholder-text: "Decoy folder"; text <=> root.duress-target; horizontal-stretch: 1; }
+                        Button { text: "Browse"; height: 32px; clicked => { root.pick-decoy-folder(); } }
+                    }
+                    LineEdit { placeholder-text: "Decoy folder name"; text <=> root.decoy-name; }
+                    LineEdit { placeholder-text: "Second bottom password"; input-type: password; text <=> root.duress-password; }
                 }
                 if root.create-error != "" : Text { text: root.create-error; color: root.c-danger; font-size: 13px; wrap: word-wrap; }
                 HorizontalLayout { spacing: 10px; alignment: start;
-                    Button { text: "Create"; height: 32px; primary: true; clicked => { root.do-create(root.new-name,root.new-password,root.new-password-confirm,root.security-level,root.duress-enabled,root.duress-target,root.duress-password,root.delete-original); } }
+                    Button { text: "Create"; height: 32px; primary: true; clicked => { root.do-create(root.new-name,root.new-password,root.new-password-confirm,root.security-level,root.duress-enabled,root.duress-target,root.duress-password,root.decoy-name,root.delete-original); } }
                     Button { text: "Back"; height: 32px; clicked => { root.back-to-menu(); } }
                 }
             }
@@ -339,19 +347,13 @@ export component AppWindow inherits Window {
                                     if idx > 0 : Text { text: label; color: crumb-ta.has-hover ? #ffffff : root.c-text; font-size: 13px; vertical-alignment: center; }
                                 }
                                 crumb-ta := TouchArea {
-                                    clicked => { root.navigate-to-depth(root.breadcrumb-depths[idx]); }
-                                    moved => {
+                                    changed has-hover => {
                                         if (root.drag-active && self.has-hover) {
                                             root.drop-valid = true;
-                                            root.drop-target = idx == 0 ? "" : root.breadcrumb-labels[idx];
+                                            root.drop-target = idx == 0 ? "@root" : "@depth:" + root.breadcrumb-depths[idx];
                                         }
                                     }
-                                }
-                                if (root.drag-active && crumb-ta.has-hover) : Rectangle {
-                                    init => {
-                                        root.drop-valid = true;
-                                        root.drop-target = idx == 0 ? "@root" : "@depth:" + root.breadcrumb-depths[idx];
-                                    }
+                                    clicked => { root.navigate-to-depth(root.breadcrumb-depths[idx]); }
                                 }
                             }
                         }
@@ -376,10 +378,13 @@ export component AppWindow inherits Window {
                             for fname[fidx] in root.folder-list : Rectangle {
                                 height: root.row-h;
                                 background: (fr-ta.has-hover && root.drag-active) ? root.c-sel : (fr-ta.has-hover ? root.c-hover : transparent);
-                                if (root.drag-active && fr-ta.has-hover) : Rectangle {
-                                    init => { root.drop-valid = true; root.drop-target = "@folder:" + fname; }
-                                }
                                 fr-ta := TouchArea {
+                                    changed has-hover => {
+                                        if (root.drag-active && self.has-hover) {
+                                            root.drop-valid = true;
+                                            root.drop-target = "@folder:" + fname;
+                                        }
+                                    }
                                     clicked => { root.enter-folder(fname); }
                                     pointer-event(ev) => {
                                         if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) {
@@ -406,13 +411,13 @@ export component AppWindow inherits Window {
                                     opacity: (root.drag-active && root.drag-name == fname) ? 0.4 : 1.0;
                                     fi-ta := TouchArea {
                                         clicked => { root.preview-file(fname); }
-                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drop-valid = false; root.drop-target = ""; } }
+                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drag-source = root.current-folder; root.drop-valid = false; root.drop-target = ""; } }
                                         pointer-event(ev) => {
                                             if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) {
                                                 root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]);
                                             }
                                             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target); }
+                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target, root.drag-source); }
                                                 root.drag-active = false; root.drag-name = ""; root.drop-valid = false; root.drop-target = "";
                                             }
                                         }
@@ -441,11 +446,11 @@ export component AppWindow inherits Window {
                                     opacity: (root.drag-active && root.drag-name == fname) ? 0.4 : 1.0;
                                     t-ta := TouchArea {
                                         clicked => { root.preview-file(fname); }
-                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drop-valid = false; root.drop-target = ""; } }
+                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drag-source = root.current-folder; root.drop-valid = false; root.drop-target = ""; } }
                                         pointer-event(ev) => {
                                             if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]); }
                                             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target); }
+                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target, root.drag-source); }
                                                 root.drag-active = false; root.drag-name = ""; root.drop-valid = false; root.drop-target = "";
                                             }
                                         }
@@ -467,11 +472,11 @@ export component AppWindow inherits Window {
                                     opacity: (root.drag-active && root.drag-name == fname) ? 0.4 : 1.0;
                                     g-ta := TouchArea {
                                         clicked => { root.preview-file(fname); }
-                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drop-valid = false; root.drop-target = ""; } }
+                                        moved => { if (self.pressed && !root.drag-active) { root.drag-active = true; root.drag-name = fname; root.drag-source = root.current-folder; root.drop-valid = false; root.drop-target = ""; } }
                                         pointer-event(ev) => {
                                             if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]); }
                                             if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
-                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target); }
+                                                if (root.drag-active && root.drop-valid) { root.drop-commit(root.drag-name, root.drop-target, root.drag-source); }
                                                 root.drag-active = false; root.drag-name = ""; root.drop-valid = false; root.drop-target = "";
                                             }
                                         }
