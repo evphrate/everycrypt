@@ -106,7 +106,7 @@ const CONTAINER_BLOB_DIR: &str = "blobs";
 const PUBLIC_INFO_FILE: &str = "public.ecpub";
 const PUBLIC_HMAC_FILE: &str = "public.ecpub.hmac";
 const PUBLIC_SALT_FILE: &str = "public.ecpub.salt";
-const DURESS_FILE: &str = "duress.ecfg";
+const DURESS_FILE: &str = "pepper.ecfg.hmac";
 const THROTTLE_FILE: &str = "throttle.ecfg";
 const THROTTLE_KEY_FILE: &str = "throttle.key";
 const PEPPER_CFG_FILE: &str = "pepper.ecfg";
@@ -647,6 +647,60 @@ pub fn destroy_container_tree(dir: &Path) -> Result<()> {
 
     fs::remove_dir_all(dir)?;
     audit_log("container destroyed");
+    Ok(())
+}
+
+/// Write a decoy-shaped blob so the presence of a second bottom is invisible.
+///
+/// Every container gets this file. Without a second bottom it holds a random
+/// string of path-like length encrypted under a random password, making it
+/// indistinguishable in name, presence and size from a real config.
+pub fn write_masking_blob(dir: &Path, cfg: &Config) -> Result<()> {
+    let path = dir.join(DURESS_FILE);
+    if path.is_file() {
+        return Ok(());
+    }
+    // Typical absolute folder path length, jittered.
+    let jitter = (random_array::<1>()[0] % 48) as usize;
+    let len = 32 + jitter;
+    let filler = random_string(len);
+    let key = random_string(24);
+    let blob = encrypt_bytes_with_config("pepper.ecfg.hmac", filler.as_bytes(), &key, cfg)?;
+    let mut tmp = NamedTempFile::new_in(dir)?;
+    tmp.write_all(&blob)?;
+    tmp.flush()?;
+    commit_tmp(tmp, &path)?;
+    restrict_perms(&path)?;
+    Ok(())
+}
+
+/// Backdate a container's metadata and filesystem timestamps by a random span
+/// so two containers created together cannot be correlated by time.
+pub fn backdate_container(dir: &Path, password: &str, min_days: u64, span_days: u64) -> Result<()> {
+    let skew_secs = (min_days + (random_array::<2>()[0] as u64 % span_days.max(1))) * 86_400
+        + (random_array::<2>()[0] as u64) * 60;
+    let target = now_secs().saturating_sub(skew_secs);
+
+    if let Ok((mut sess, mut m)) = open_session(dir, password, PEPPER_NONE, "") {
+        m.created = target;
+        let _ = sess.save_meta(dir, &m);
+    }
+
+    let ft = filetime::FileTime::from_unix_time(target as i64, 0);
+    let _ = filetime::set_file_mtime(dir, ft);
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let _ = filetime::set_file_mtime(&p, ft);
+            if p.is_dir() {
+                if let Ok(sub) = fs::read_dir(&p) {
+                    for s in sub.flatten() {
+                        let _ = filetime::set_file_mtime(&s.path(), ft);
+                    }
+                }
+            }
+        }
+    }
     Ok(())
 }
 
@@ -1478,6 +1532,7 @@ pub fn create_container_with_config(
     write_public_info(&dir, &PublicContainerInfo { name: public_name, created: meta.created, hide_name }, password, cfg)?;
     PepperCfg { mode: pepper_mode, hint: pepper_hint.to_string() }.save_authenticated(&dir, password, cfg)?;
     let _ = reset_failed_attempts(&dir);
+    let _ = write_masking_blob(&dir, cfg);
 
     audit_log(&format!("container created: {safe}"));
     Ok(dir)
@@ -1917,74 +1972,137 @@ pub struct DuressConfig {
     pub fake_path: String,
 }
 
-pub fn set_duress_config(dir: &Path, enabled: bool, password: &str, mode: u8, fake_path: &str) -> Result<()> {
+/// Configure the hidden second bottom.
+///
+/// The config is encrypted with the DURESS password, so only that password
+/// can reveal the decoy location. The real password holder learns nothing.
+/// `fake_path` must be an existing container created with `duress_password`.
+pub fn set_duress_config(
+    dir: &Path,
+    enabled: bool,
+    duress_password: &str,
+    mode: u8,
+    fake_path: &str,
+) -> Result<()> {
     create_private_dir_all(dir)?;
     let cfg = read_meta_kdf_params(dir)?;
     let path = dir.join(DURESS_FILE);
 
     if enabled {
         let canonical = fs::canonicalize(fake_path)
-            .map_err(|e| Error::Config(format!("fake_path not accessible: {e}")))?;
+            .map_err(|e| Error::Config(format!("decoy path not accessible: {e}")))?;
         if !canonical.join(CONTAINER_META_FILE).is_file() {
-            return Err(Error::Config("fake_path is not a valid container".into()));
-        }
-
-        // Restrict to a sibling container in the same root.
-        let base = dir.parent().ok_or_else(|| Error::Config("container has no parent".into()))?;
-        let canon_base = fs::canonicalize(base)
-            .map_err(|e| Error::Config(format!("base not accessible: {e}")))?;
-        if !canonical.starts_with(&canon_base) || canonical.parent() != Some(canon_base.as_path()) {
-            return Err(Error::Config("fake_path must be a sibling container in the same root".into()));
+            return Err(Error::Config("decoy path is not a container".into()));
         }
         let canon_self = fs::canonicalize(dir)
             .map_err(|e| Error::Config(format!("cannot resolve self: {e}")))?;
         if canonical == canon_self {
-            return Err(Error::Config("fake_path must differ from this container".into()));
+            return Err(Error::Config("decoy must differ from the real container".into()));
+        }
+        if canonical.starts_with(&canon_self) {
+            return Err(Error::Config("decoy must not live inside the real container".into()));
         }
 
+        // Verify the decoy actually opens with this duress password.
+        let pcfg = read_pepper_cfg_untrusted(&canonical).unwrap_or_default();
+        load_container_meta(&canonical, duress_password, pcfg.mode, &pcfg.hint)
+            .map_err(|_| Error::Config("decoy does not open with the duress password".into()))?;
+
         let cfg_obj = DuressConfig {
-            enabled, mode,
+            enabled,
+            mode,
             fake_path: canonical.to_string_lossy().to_string(),
         };
-        let data = Zeroizing::new(serde_json::to_vec(&cfg_obj).map_err(|e| Error::Format(e.to_string()))?);
-        let blob = encrypt_bytes_with_config("duress.ecfg", &data[..], password, &cfg)?;
+        let data = Zeroizing::new(
+            serde_json::to_vec(&cfg_obj).map_err(|e| Error::Format(e.to_string()))?,
+        );
+        // Encrypted with the DURESS password — this is the whole point.
+        let blob = encrypt_bytes_with_config("duress.ecfg", &data[..], duress_password, &cfg)?;
         let mut tmp = NamedTempFile::new_in(dir)?;
         tmp.write_all(&blob)?;
         tmp.flush()?;
         commit_tmp(tmp, &path)?;
         restrict_perms(&path)?;
-        audit_log(&format!("duress configured: mode={mode}"));
+        audit_log("second bottom configured");
     } else {
-        if path.is_file() { shred_and_remove(&path)?; }
-        audit_log("duress disabled");
+        if path.is_file() {
+            shred_and_remove(&path)?;
+        }
+        audit_log("second bottom removed");
     }
     Ok(())
 }
 
+/// Attempt to read the duress config with the entered password.
+/// Returns None if the password is not the duress password.
 pub fn read_duress_config(dir: &Path, password: &str) -> Result<Option<DuressConfig>> {
     let path = dir.join(DURESS_FILE);
-    if !path.is_file() { return Ok(None); }
+    if !path.is_file() {
+        return Ok(None);
+    }
     let cfg = read_meta_kdf_params(dir)?;
     let blob = fs::read(&path)?;
     let (_, pt) = decrypt_bytes_with_aad_and_pepper(&blob, password, &[], None, &cfg)?;
     let pt = Zeroizing::new(pt);
-    let dcfg: DuressConfig = serde_json::from_slice(&pt).map_err(|e| Error::Format(e.to_string()))?;
+    let dcfg: DuressConfig =
+        serde_json::from_slice(&pt).map_err(|e| Error::Format(e.to_string()))?;
     Ok(Some(dcfg))
 }
 
-/// Re-validate a duress target at unlock time: must still be a sibling container.
+/// Re-validate the decoy target at unlock time.
+/// Any folder is allowed, but it must not be the real container or inside it.
 pub fn validate_duress_target(real_dir: &Path, fake_path: &str) -> Result<PathBuf> {
     let fake = Path::new(fake_path);
-    let base = real_dir.parent().ok_or_else(|| Error::Config("no parent".into()))?;
-    let canon = assert_direct_child(base, fake)?;
+    let canon = fs::canonicalize(fake)
+        .map_err(|e| Error::Config(format!("decoy not accessible: {e}")))?;
     if !canon.join(CONTAINER_META_FILE).is_file() {
-        return Err(Error::Config("duress target is not a container".into()));
+        return Err(Error::Config("decoy is not a container".into()));
     }
     let canon_self = fs::canonicalize(real_dir)?;
-    if canon == canon_self {
-        return Err(Error::Config("duress target equals the real container".into()));
+    if canon == canon_self || canon.starts_with(&canon_self) {
+        return Err(Error::Config("decoy overlaps the real container".into()));
     }
     Ok(canon)
+}
+
+/// Create the decoy container and wire it as the second bottom of `real_dir`.
+/// One call does everything: decoy creation + config write.
+pub fn create_second_bottom(
+    real_dir: &Path,
+    decoy_parent: &Path,
+    decoy_name: &str,
+    duress_password: &str,
+    security_level: u8,
+    cfg: &Config,
+) -> Result<PathBuf> {
+    if duress_password.is_empty() {
+        return Err(Error::Config("duress password must not be empty".into()));
+    }
+    create_private_dir_all(decoy_parent)?;
+    let decoy = create_container_with_config(
+        decoy_parent,
+        decoy_name,
+        duress_password,
+        false,
+        security_level,
+        PEPPER_NONE,
+        "",
+        None,
+        cfg,
+    )?;
+    if let Err(e) = set_duress_config(
+        real_dir,
+        true,
+        duress_password,
+        0,
+        &decoy.to_string_lossy(),
+    ) {
+        let _ = fs::remove_dir_all(&decoy);
+        return Err(e);
+    }
+    // Decorrelate timestamps: the decoy looks months older than the real vault.
+    let _ = backdate_container(&decoy, duress_password, 60, 300);
+    Ok(decoy)
 }
 
 // ============================================================
