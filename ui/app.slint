@@ -1,0 +1,448 @@
+import { Button, LineEdit, CheckBox, ComboBox, ScrollView } from "std-widgets.slint";
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> danger: false;
+    callback activated();
+    height: 32px;
+    background: ta.has-hover ? #2a2a2a : transparent;
+    HorizontalLayout { padding-left: 12px; padding-right: 12px;
+        Text { text: label; color: ta.has-hover ? #ffffff : (root.danger ? #cc4444 : #d0d0d0); font-size: 13px; vertical-alignment: center; }
+    }
+    ta := TouchArea { clicked => { root.activated(); } }
+}
+
+export component AppWindow inherits Window {
+    title: "EveryCrypt";
+    preferred-width: 1040px;
+    preferred-height: 700px;
+    background: #1a1a1a;
+
+    forward-focus: global-keys;
+    global-keys := FocusScope {
+        capture-key-pressed(event) => {
+            if (event.text == Key.Escape) { root.escape-pressed(); accept } else { reject }
+        }
+    }
+    callback escape-pressed();
+
+    property <color> c-bg: #1a1a1a;
+    property <color> c-list: #141414;
+    property <color> c-hover: #2a2a2a;
+    property <color> c-tile: #222222;
+    property <color> c-text: #d0d0d0;
+    property <color> c-dim: #777777;
+    property <color> c-border: #333333;
+    property <color> c-danger: #cc4444;
+    property <color> c-menu: #1e1e1e;
+
+    property <length> g-icon: view-mode == 1 ? 20px : 32px;
+    property <length> g-size: 88px;
+    property <length> g-date: 132px;
+    property <length> g-dots: 26px;
+    property <length> g-gap: 8px;
+    property <length> g-pad-l: 10px;
+    property <length> g-pad-r: 8px;
+    property <length> btn-h: 32px;
+    property <length> row-h: view-mode == 1 ? 28px : 44px;
+
+    in-out property <int> screen: 0;
+    in-out property <string> status;
+    in-out property <bool> thumbs-loading: false;
+
+    in property <[string]> container-names;
+    callback refresh-containers();
+    callback select-container(int);
+    callback go-create();
+    callback back-to-menu();
+
+    in-out property <string> unlock-name;
+    in-out property <string> unlock-password;
+    in-out property <string> unlock-error;
+    in-out property <bool> unlock-locked;
+    callback do-unlock(string);
+
+    in-out property <string> new-name;
+    in-out property <string> new-password;
+    in-out property <string> new-password-confirm;
+    in-out property <string> create-error;
+    in-out property <int> security-level: 1;
+    in-out property <bool> duress-enabled;
+    in-out property <string> duress-target;
+    in-out property <string> duress-password;
+    in-out property <bool> delete-original;
+    callback do-create(string,string,string,int,bool,string,string,bool);
+
+    in property <[string]> breadcrumb-labels;
+    in property <[int]> breadcrumb-depths;
+    in property <[string]> folder-list;
+    in property <[string]> folder-times;
+    in property <[string]> file-list;
+    in property <[string]> file-sizes;
+    in property <[string]> file-times;
+    in property <[image]> thumbnails;
+    in property <[bool]> file-is-image;
+
+    in-out property <int> view-mode: 0;
+    in-out property <int> sort-mode: 0;
+    callback set-view-mode(int);
+    callback set-sort-mode(int);
+    callback go-up();
+    callback enter-folder(string);
+    callback navigate-to-depth(int);
+    callback add-file();
+    callback preview-file(string);
+    callback open-folder-modal();
+    callback open-rename-modal(string, bool);
+    callback thumbs-ready();
+
+    in-out property <bool> folder-modal-open;
+    in-out property <string> folder-modal-input;
+    callback folder-modal-input-changed(string);
+    callback cancel-folder-modal();
+    callback confirm-folder-modal();
+
+    in-out property <bool> rename-modal-open;
+    in-out property <string> rename-modal-input;
+    in-out property <bool> rename-is-folder;
+    callback rename-modal-input-changed(string);
+    callback cancel-rename-modal();
+    callback confirm-rename-modal();
+
+    in-out property <bool> confirm-open: false;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-message;
+    callback confirm-delete();
+    callback cancel-delete();
+
+    in-out property <bool> preview-open;
+    in-out property <image> preview-image;
+    in-out property <string> preview-name;
+    callback close-preview();
+    callback save-preview();
+
+    in-out property <bool> ctx-menu-is-file;
+    in-out property <bool> ctx-menu-is-folder;
+    in-out property <bool> ctx-menu-is-container;
+    in-out property <float> ctx-menu-x;
+    in-out property <float> ctx-menu-y;
+    in-out property <string> ctx-menu-info1;
+    in-out property <string> ctx-menu-info2;
+    callback open-file-menu(float,float,string,string,string);
+    callback open-folder-menu(float,float,string,string);
+    callback open-container-menu(float,float,int);
+    callback close-context-menu();
+    callback menu-open();
+    callback menu-save();
+    callback menu-rename();
+    callback menu-delete();
+
+    property <length> tile-w: view-mode == 2 ? 112px : 180px;
+    property <length> tile-img: view-mode == 2 ? 88px : 152px;
+    property <length> gal-sz: view-mode == 4 ? 88px : 160px;
+
+    // ================= SCREEN 0 =================
+    if root.screen == 0 : VerticalLayout {
+        spacing: 0px;
+        Rectangle { height: 60px; background: root.c-bg;
+            HorizontalLayout { padding-left: 24px; padding-right: 24px;
+                Text { text: "EveryCrypt"; font-size: 26px; font-weight: 700; color: root.c-text; vertical-alignment: center; }
+            }
+        }
+        Rectangle {
+            background: root.c-list;
+            vertical-stretch: 1; clip: true;
+            ScrollView { vertical-scrollbar-policy: as-needed; horizontal-scrollbar-policy: always-off;
+                VerticalLayout { padding: 4px; spacing: 1px; alignment: start;
+                    for name[idx] in root.container-names : Rectangle {
+                        height: 44px;
+                        background: c-ta.has-hover ? root.c-hover : transparent;
+                        c-ta := TouchArea { clicked => { root.select-container(idx); }
+                            pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-container-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, idx); } }
+                        }
+                        HorizontalLayout { padding-left: 12px; padding-right: 8px; spacing: 8px; cross-axis-alignment: center;
+                            Text { text: name; color: c-ta.has-hover ? #ffffff : root.c-text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            Rectangle { width: root.g-dots; height: root.g-dots; background: d-ta.has-hover ? root.c-border : transparent; border-radius: 3px;
+                                Text { width: 100%; height: 100%; text: "..."; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; color: root.c-text; }
+                                d-ta := TouchArea { clicked => { root.open-container-menu(self.absolute-position.x / 1px, (self.absolute-position.y + self.height) / 1px, idx); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 48px; background: root.c-bg;
+            HorizontalLayout { padding-left: 24px; padding-right: 24px; spacing: 10px; alignment: start; cross-axis-alignment: center;
+                Button { text: "Refresh"; height: root.btn-h; clicked => { root.refresh-containers(); } }
+                Button { text: "New container"; height: root.btn-h; primary: true; clicked => { root.go-create(); } }
+            }
+        }
+        if root.status != "" : Rectangle { height: 28px; background: root.c-bg;
+            HorizontalLayout { padding-left: 24px; padding-right: 24px;
+                Text { text: root.status; color: root.c-text; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
+            }
+        }
+    }
+
+    // ================= SCREEN 1 =================
+    if root.screen == 1 : VerticalLayout {
+        padding: 24px; spacing: 14px; alignment: start;
+        Text { text: "Unlock: " + root.unlock-name; font-size: 22px; color: root.c-text; }
+        LineEdit { placeholder-text: "Password"; input-type: password; text <=> root.unlock-password; accepted => { root.do-unlock(root.unlock-password); } }
+        if root.unlock-error != "" : Text { text: root.unlock-error; color: root.c-danger; font-size: 13px; wrap: word-wrap; }
+        HorizontalLayout { spacing: 10px; alignment: start;
+            Button { text: "Unlock"; height: root.btn-h; primary: true; enabled: !root.unlock-locked; clicked => { root.do-unlock(root.unlock-password); } }
+            Button { text: "Back"; height: root.btn-h; clicked => { root.back-to-menu(); } }
+        }
+    }
+
+    // ================= SCREEN 2 =================
+    if root.screen == 2 : VerticalLayout {
+        padding: 24px; spacing: 12px; alignment: start;
+        Text { text: "New container"; font-size: 22px; color: root.c-text; }
+        LineEdit { placeholder-text: "Container name"; text <=> root.new-name; }
+        LineEdit { placeholder-text: "Password"; input-type: password; text <=> root.new-password; }
+        LineEdit { placeholder-text: "Confirm password"; input-type: password; text <=> root.new-password-confirm; }
+        HorizontalLayout { spacing: 10px; alignment: start;
+            Text { text: "Security level"; color: root.c-text; vertical-alignment: center; }
+            ComboBox { width: 250px; height: root.btn-h; model: ["1 - Standard (64 MiB)","2 - High (128 MiB)","3 - Maximum (256 MiB)"]; current-index <=> root.security-level; }
+        }
+        CheckBox { text: "Delete original files after adding"; checked <=> root.delete-original; }
+        CheckBox { text: "Configure duress container"; checked <=> root.duress-enabled; }
+        if root.duress-enabled : VerticalLayout { spacing: 8px;
+            LineEdit { placeholder-text: "Duress path (sibling)"; text <=> root.duress-target; }
+            LineEdit { placeholder-text: "Duress password"; input-type: password; text <=> root.duress-password; }
+        }
+        if root.create-error != "" : Text { text: root.create-error; color: root.c-danger; font-size: 13px; wrap: word-wrap; }
+        HorizontalLayout { spacing: 10px; alignment: start;
+            Button { text: "Create"; height: root.btn-h; primary: true; clicked => { root.do-create(root.new-name,root.new-password,root.new-password-confirm,root.security-level,root.duress-enabled,root.duress-target,root.duress-password,root.delete-original); } }
+            Button { text: "Back"; height: root.btn-h; clicked => { root.back-to-menu(); } }
+        }
+    }
+
+    // ================= SCREEN 3 =================
+    if root.screen == 3 : VerticalLayout {
+        spacing: 0px;
+        Rectangle { height: 50px; background: root.c-bg;
+            HorizontalLayout { padding-left: 16px; padding-right: 16px; spacing: 8px; cross-axis-alignment: center;
+                Button { text: "Lock"; height: root.btn-h; clicked => { root.back-to-menu(); } }
+                Button { text: "Up"; height: root.btn-h; clicked => { root.go-up(); } }
+                Button { text: "Add file"; height: root.btn-h; clicked => { root.add-file(); } }
+                Button { text: "New folder"; height: root.btn-h; clicked => { root.open-folder-modal(); } }
+                Rectangle { horizontal-stretch: 1; }
+                if root.thumbs-loading : Text { text: "Loading..."; color: root.c-dim; font-size: 12px; vertical-alignment: center; }
+                Text { text: "Sort"; color: root.c-text; vertical-alignment: center; font-size: 12px; }
+                ComboBox { width: 130px; height: root.btn-h; model: ["Name","Date added","Size"]; current-index <=> root.sort-mode; selected => { root.set-sort-mode(self.current-index); } }
+                Text { text: "View"; color: root.c-text; vertical-alignment: center; font-size: 12px; }
+                ComboBox { width: 150px; height: root.btn-h; model: ["Normal","List","Icons","Large icons","Gallery small","Gallery large"]; current-index <=> root.view-mode; selected => { root.set-view-mode(self.current-index); } }
+            }
+        }
+        Rectangle { height: 26px; background: root.c-bg;
+            HorizontalLayout { padding-left: 16px; spacing: 2px; alignment: start;
+                for label[idx] in root.breadcrumb-labels : HorizontalLayout { spacing: 2px;
+                    if idx > 0 : Text { text: "/"; color: root.c-dim; font-size: 13px; vertical-alignment: center; }
+                    Rectangle { background: crumb-ta.has-hover ? root.c-hover : transparent;
+                        HorizontalLayout { padding-left: 7px; padding-right: 7px; Text { text: label; color: crumb-ta.has-hover ? #ffffff : root.c-text; font-size: 13px; vertical-alignment: center; } }
+                        crumb-ta := TouchArea { clicked => { root.navigate-to-depth(root.breadcrumb-depths[idx]); } }
+                    }
+                }
+            }
+        }
+
+        // Column headers (only Normal/List)
+        if root.view-mode <= 1 : Rectangle { height: 24px; background: root.c-list;
+            HorizontalLayout { padding-left: root.g-pad-l + 8px; padding-right: root.g-pad-r + 8px; spacing: root.g-gap; cross-axis-alignment: center;
+                Rectangle { width: root.g-icon; }
+                Text { text: "Name"; color: root.c-dim; font-size: 11px; horizontal-stretch: 1; vertical-alignment: center; }
+                Text { text: "Size"; width: root.g-size; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                Text { text: "Created"; width: root.g-date; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                Rectangle { width: root.g-dots; }
+            }
+        }
+
+        Rectangle {
+            background: root.c-list;
+            vertical-stretch: 1; clip: true;
+            ScrollView { vertical-scrollbar-policy: as-needed; horizontal-scrollbar-policy: always-off;
+                VerticalLayout { padding: 4px; spacing: 1px; alignment: start;
+
+                    // FOLDERS
+                    for fname[fidx] in root.folder-list : Rectangle {
+                        height: root.row-h;
+                        background: fr-ta.has-hover ? root.c-hover : transparent;
+                        fr-ta := TouchArea { clicked => { root.enter-folder(fname); }
+                            pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-folder-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.folder-times[fidx]); } }
+                        }
+                        HorizontalLayout { padding-left: root.g-pad-l; padding-right: root.g-pad-r; spacing: root.g-gap; cross-axis-alignment: center;
+                            Rectangle { width: root.g-icon; height: root.g-icon; Text { width: 100%; height: 100%; text: "\u{1F4C1}"; font-size: root.view-mode == 1 ? 13px : 18px; horizontal-alignment: center; vertical-alignment: center; } }
+                            Text { text: fname; color: fr-ta.has-hover ? #ffffff : root.c-text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; font-size: root.view-mode == 1 ? 12px : 13px; }
+                            Text { text: "-"; width: root.g-size; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                            Text { text: root.folder-times[fidx]; width: root.g-date; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                            Rectangle { width: root.g-dots; height: root.g-dots; background: fd-ta.has-hover ? root.c-border : transparent; border-radius: 3px;
+                                Text { width: 100%; height: 100%; text: "..."; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; color: root.c-text; }
+                                fd-ta := TouchArea { clicked => { root.open-folder-menu(self.absolute-position.x / 1px, (self.absolute-position.y + self.height) / 1px, fname, root.folder-times[fidx]); } }
+                            }
+                        }
+                    }
+
+                    // FILES NORMAL/LIST
+                    if root.view-mode <= 1 : VerticalLayout { spacing: 1px;
+                        for fname[idx] in root.file-list : Rectangle {
+                            height: root.row-h;
+                            background: fi-ta.has-hover ? root.c-hover : transparent;
+                            fi-ta := TouchArea { clicked => { root.preview-file(fname); }
+                                pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]); } }
+                            }
+                            HorizontalLayout { padding-left: root.g-pad-l; padding-right: root.g-pad-r; spacing: root.g-gap; cross-axis-alignment: center;
+                                Rectangle { width: root.g-icon; height: root.g-icon; clip: true;
+                                    if root.file-is-image[idx] : Image { width: 100%; height: 100%; source: root.thumbnails[idx]; image-fit: contain; }
+                                    if !root.file-is-image[idx] : Text { width: 100%; height: 100%; text: "\u{1F4C4}"; font-size: root.view-mode == 1 ? 13px : 18px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Text { text: fname; color: fi-ta.has-hover ? #ffffff : root.c-text; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; font-size: root.view-mode == 1 ? 12px : 13px; }
+                                Text { text: root.file-sizes[idx]; width: root.g-size; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                                Text { text: root.file-times[idx]; width: root.g-date; color: root.c-dim; font-size: 11px; horizontal-alignment: end; vertical-alignment: center; }
+                                Rectangle { width: root.g-dots; height: root.g-dots; background: fid-ta.has-hover ? root.c-border : transparent; border-radius: 3px;
+                                    Text { width: 100%; height: 100%; text: "..."; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; color: root.c-text; }
+                                    fid-ta := TouchArea { clicked => { root.open-file-menu(self.absolute-position.x / 1px, (self.absolute-position.y + self.height) / 1px, fname, root.file-sizes[idx], root.file-times[idx]); } }
+                                }
+                            }
+                        }
+                    }
+
+                    // ICONS (with names)
+                    if root.view-mode == 2 || root.view-mode == 3 : FlexboxLayout { spacing: 8px; flex-direction: row; flex-wrap: wrap; alignment: start;
+                        for fname[idx] in root.file-list : Rectangle {
+                            width: root.tile-w; height: root.tile-img + 46px;
+                            background: t-ta.has-hover ? root.c-hover : root.c-tile;
+                            border-radius: 6px; clip: true;
+                            t-ta := TouchArea { clicked => { root.preview-file(fname); }
+                                pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]); } }
+                            }
+                            VerticalLayout { padding: 6px; spacing: 6px; alignment: center; cross-axis-alignment: center;
+                                Rectangle { width: root.tile-img; height: root.tile-img; clip: true;
+                                    if root.file-is-image[idx] : Image { width: 100%; height: 100%; source: root.thumbnails[idx]; image-fit: contain; }
+                                    if !root.file-is-image[idx] : Text { width: 100%; height: 100%; text: "\u{1F4C4}"; font-size: root.view-mode == 2 ? 40px : 68px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Text { width: 100%; text: fname; color: t-ta.has-hover ? #ffffff : root.c-text; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; max-lines: 2; overflow: elide; }
+                            }
+                        }
+                    }
+
+                    // GALLERY (no names, no borders, square crop)
+                    if root.view-mode >= 4 : FlexboxLayout { spacing: 2px; flex-direction: row; flex-wrap: wrap; alignment: start;
+                        for fname[idx] in root.file-list : Rectangle {
+                            width: root.gal-sz; height: root.gal-sz;
+                            clip: true;
+                            background: g-ta.has-hover ? root.c-hover : transparent;
+                            g-ta := TouchArea { clicked => { root.preview-file(fname); }
+                                pointer-event(ev) => { if (ev.button == PointerEventButton.right && ev.kind == PointerEventKind.up) { root.open-file-menu(self.absolute-position.x / 1px + self.mouse-x / 1px, self.absolute-position.y / 1px + self.mouse-y / 1px, fname, root.file-sizes[idx], root.file-times[idx]); } }
+                            }
+                            if root.file-is-image[idx] : Image { width: 100%; height: 100%; source: root.thumbnails[idx]; image-fit: cover; }
+                            if !root.file-is-image[idx] : Text { width: 100%; height: 100%; text: "\u{1F4C4}"; font-size: root.view-mode == 4 ? 32px : 56px; horizontal-alignment: center; vertical-alignment: center; color: root.c-dim; }
+                        }
+                    }
+                }
+            }
+        }
+        if root.status != "" : Rectangle { height: 24px; background: root.c-bg;
+            HorizontalLayout { padding-left: 16px; padding-right: 16px;
+                Text { text: root.status; color: root.c-text; font-size: 12px; wrap: word-wrap; vertical-alignment: center; }
+            }
+        }
+    }
+
+    // ================= CONTEXT MENU =================
+    if root.ctx-menu-is-file || root.ctx-menu-is-folder || root.ctx-menu-is-container : Rectangle {
+        background: #00000088;
+        TouchArea { clicked => { root.close-context-menu(); } }
+        Rectangle {
+            x: root.ctx-menu-x * 1px; y: root.ctx-menu-y * 1px; width: 200px;
+            height: root.ctx-menu-is-file ? 193px : root.ctx-menu-is-folder ? 139px : 105px;
+            background: root.c-menu; border-width: 1px; border-color: root.c-border; border-radius: 8px; clip: true;
+            TouchArea { }
+            VerticalLayout { padding: 6px; spacing: 2px;
+                Text { text: root.ctx-menu-info1; color: root.c-dim; font-size: 11px; height: 20px; vertical-alignment: center; overflow: elide; }
+                if root.ctx-menu-is-file : Text { text: root.ctx-menu-info2; color: root.c-dim; font-size: 11px; height: 20px; vertical-alignment: center; overflow: elide; }
+                Rectangle { height: 1px; background: root.c-border; }
+                MenuRow { label: root.ctx-menu-is-file ? "Preview" : "Open"; activated => { root.menu-open(); } }
+                if root.ctx-menu-is-file : MenuRow { label: "Save as..."; activated => { root.menu-save(); } }
+                if root.ctx-menu-is-file || root.ctx-menu-is-folder : MenuRow { label: "Rename"; activated => { root.menu-rename(); } }
+                MenuRow { label: "Delete"; danger: true; activated => { root.menu-delete(); } }
+            }
+        }
+    }
+
+    // ================= CONFIRM =================
+    if root.confirm-open : Rectangle {
+        background: #000000aa;
+        TouchArea { clicked => { root.cancel-delete(); } }
+        Rectangle { width: 440px; height: 220px; x: (parent.width - 440px) / 2; y: (parent.height - 220px) / 2;
+            background: root.c-menu; border-width: 1px; border-color: root.c-border; border-radius: 8px; clip: true;
+            TouchArea { }
+            VerticalLayout { padding: 20px; spacing: 14px;
+                Text { text: root.confirm-title; color: root.c-danger; font-size: 18px; font-weight: 600; }
+                Text { text: root.confirm-message; color: root.c-text; font-size: 13px; wrap: word-wrap; vertical-stretch: 1; }
+                HorizontalLayout { spacing: 10px; alignment: end;
+                    Button { text: "Cancel"; height: root.btn-h; clicked => { root.cancel-delete(); } }
+                    Button { text: "Delete"; height: root.btn-h; primary: true; clicked => { root.confirm-delete(); } }
+                }
+            }
+        }
+    }
+
+    // ================= FOLDER MODAL =================
+    if root.folder-modal-open : Rectangle {
+        background: #000000aa;
+        TouchArea { clicked => { root.cancel-folder-modal(); } }
+        Rectangle { width: 400px; height: 180px; x: (parent.width - 400px) / 2; y: (parent.height - 180px) / 2;
+            background: root.c-menu; border-width: 1px; border-color: root.c-border; border-radius: 8px; clip: true;
+            TouchArea { }
+            VerticalLayout { padding: 18px; spacing: 12px;
+                Text { text: "New folder"; color: root.c-text; font-size: 18px; }
+                LineEdit { placeholder-text: "Folder name"; text <=> root.folder-modal-input; edited(t) => { root.folder-modal-input-changed(t); } accepted => { root.confirm-folder-modal(); } }
+                HorizontalLayout { spacing: 10px; alignment: start;
+                    Button { text: "Create"; height: root.btn-h; primary: true; clicked => { root.confirm-folder-modal(); } }
+                    Button { text: "Cancel"; height: root.btn-h; clicked => { root.cancel-folder-modal(); } }
+                }
+            }
+        }
+    }
+
+    // ================= RENAME MODAL =================
+    if root.rename-modal-open : Rectangle {
+        background: #000000aa;
+        TouchArea { clicked => { root.cancel-rename-modal(); } }
+        Rectangle { width: 400px; height: 180px; x: (parent.width - 400px) / 2; y: (parent.height - 180px) / 2;
+            background: root.c-menu; border-width: 1px; border-color: root.c-border; border-radius: 8px; clip: true;
+            TouchArea { }
+            VerticalLayout { padding: 18px; spacing: 12px;
+                Text { text: root.rename-is-folder ? "Rename folder" : "Rename file"; color: root.c-text; font-size: 18px; }
+                LineEdit { placeholder-text: "New name"; text <=> root.rename-modal-input; edited(t) => { root.rename-modal-input-changed(t); } accepted => { root.confirm-rename-modal(); } }
+                HorizontalLayout { spacing: 10px; alignment: start;
+                    Button { text: "Rename"; height: root.btn-h; primary: true; clicked => { root.confirm-rename-modal(); } }
+                    Button { text: "Cancel"; height: root.btn-h; clicked => { root.cancel-rename-modal(); } }
+                }
+            }
+        }
+    }
+
+    // ================= PREVIEW (top bar only, image edge-to-edge) =================
+    if root.preview-open : Rectangle {
+        background: #000000;
+        VerticalLayout { spacing: 0px;
+            Rectangle { height: 44px; background: #111111;
+                HorizontalLayout { padding-left: 12px; padding-right: 12px; spacing: 12px; cross-axis-alignment: center;
+                    Rectangle { width: 32px; height: 32px; background: back-ta.has-hover ? #2a2a2a : transparent; border-radius: 4px;
+                        Text { width: 100%; height: 100%; text: "\u{2190}"; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; color: #d0d0d0; }
+                        back-ta := TouchArea { clicked => { root.close-preview(); } }
+                    }
+                    Text { text: root.preview-name; color: #d0d0d0; font-size: 13px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                    Button { text: "Save as..."; height: root.btn-h; clicked => { root.save-preview(); } }
+                }
+            }
+            Rectangle { vertical-stretch: 1; background: #000000; clip: true;
+                Image { width: 100%; height: 100%; source: root.preview-image; image-fit: contain; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+    }
+}
