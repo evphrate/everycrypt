@@ -4,13 +4,34 @@ Free independent open source file encryptor in the Rust language on XChaCha20-Po
 
 <a href="https://commons.wikimedia.org/wiki/File:ChaCha20-Poly1305_Encryption.svg" title="Morz25, CC BY-SA 4.0, via Wikimedia Commons"><img width="600" height="456" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/960px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail" srcset="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/330px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 330w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/500px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 500w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/960px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 960w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/1280px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 1280w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/3840px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 3840w" sizes="auto" loading="lazy" alt="ChaCha20-Poly1305 Encryption"></a>
 
-### Encryption libraries used:
+## Libraries used:
 
+### Cryptography
 * **[argon2](https://crates.io/crates/argon2)** – Robust key derivation function (Argon2id) with configurable security levels to resist brute-force attacks.
 * **[chacha20poly1305](https://crates.io/crates/chacha20poly1305)** – High-speed authenticated encryption using XChaCha20-Poly1305 with extended nonces for enhanced safety.
+* **[hkdf](https://crates.io/crates/hkdf)** – HMAC-based Key Derivation Function for secure key expansion and separation.
+* **[rand](https://crates.io/crates/rand)** – Cryptographically secure random number generation for salts, nonces, and unique identifiers.
+
+### Integrity & Memory Safety
 * **[zeroize](https://crates.io/crates/zeroize)** – Guarantees secure clearing of sensitive data (keys, passwords) from memory immediately after use.
-* **[hkdf](https://crates.io/crates/hkdf)** & **[sha2](https://crates.io/crates/sha2)** – HMAC-based Key Derivation Function and SHA-256 hashing for strict data integrity verification and key expansion.
-* **[hmac](https://crates.io/crates/hmac)** – Provides message authentication codes to protect internal state files (like throttle counters) from tampering.
+* **[sha2](https://crates.io/crates/sha2)** – SHA-256 hashing for strict file content verification and rollback protection.
+* **[hmac](https://crates.io/crates/hmac)** – Message authentication codes to protect internal state files (like throttle counters) from tampering.
+* **[memsafe](https://crates.io/crates/memsafe)** – Additional utilities for safe memory handling and preventing data leaks.
+
+### Interface
 * **[slint](https://crates.io/crates/slint)** – A declarative GUI toolkit used to build the native, responsive user interface without web technologies.
+* **[material-icons](https://crates.io/crates/material-icons)** – Integration of Material Design icons for a modern and intuitive visual experience.
+
+### System operations
 * **[rfd](https://crates.io/crates/rfd)** – Rust File Dialogs for secure, native system file picking across Windows, macOS, and Linux.
+* **[tempfile](https://crates.io/crates/tempfile)** – Secure temporary file management for atomic writes and safe data processing.
+* **[path-security](https://crates.io/crates/path-security)** – Specialized validation to prevent path traversal attacks and ensure filesystem safety.
+* **[filetime](https://crates.io/crates/filetime)** – Precise manipulation of file timestamps for metadata consistency and duress mode decorrelation.
 * **[keyring](https://crates.io/crates/keyring)** – Integrates with OS-native credential storage (Windows Credential Manager, macOS Keychain) for secure secret management.
+
+### Others
+* **[image](https://crates.io/crates/image)** – Efficient processing and thumbnail generation for image previews within the encrypted vault.
+* **[chrono](https://crates.io/crates/chrono)** – Precise date and time handling for file metadata, audit logs, and session management.
+* **[serde](https://crates.io/crates/serde)** & **[serde_json](https://crates.io/crates/serde_json)** – High-performance serialization framework for handling container metadata and configuration.
+* **[unicode-normalization](https://crates.io/crates/unicode-normalization)** – Ensures consistent filename handling and prevents Unicode-based obfuscation attacks.
+* **[thiserror](https://crates.io/crates/thiserror)** – Provides clear, typed error handling for better debugging and reliability.
