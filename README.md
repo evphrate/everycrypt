@@ -35,3 +35,10 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 * **[serde](https://crates.io/crates/serde)** & **[serde_json](https://crates.io/crates/serde_json)** – High-performance serialization framework for handling container metadata and configuration.
 * **[unicode-normalization](https://crates.io/crates/unicode-normalization)** – Ensures consistent filename handling and prevents Unicode-based obfuscation attacks.
 * **[thiserror](https://crates.io/crates/thiserror)** – Provides clear, typed error handling for better debugging and reliability.
+
+# Screenshots
+<img width="1040" height="539" src="https://github.com/user-attachments/assets/dd3008c3-0c88-4fc5-a5d7-1897eb16888e" />
+<img width="1239" height="860" src="https://github.com/user-attachments/assets/74a3143c-9706-431c-a1f3-f870a7d79889" />
+<img width="1028" height="412" src="https://github.com/user-attachments/assets/a2614d25-3f16-4a18-89da-729af6ca889a" />
+<img width="581" height="393" src="https://github.com/user-attachments/assets/7a1336f4-6771-49fb-be96-b32c654b6cfb" />
+<img width="1039" height="733" src="https://github.com/user-attachments/assets/04a4a4f7-d8c0-42dd-b834-8c693067215c" />
