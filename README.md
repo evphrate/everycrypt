@@ -42,3 +42,30 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 <img width="1028" height="412" src="https://github.com/user-attachments/assets/a2614d25-3f16-4a18-89da-729af6ca889a" />
 <img width="581" height="393" src="https://github.com/user-attachments/assets/7a1336f4-6771-49fb-be96-b32c654b6cfb" />
 <img width="1039" height="733" src="https://github.com/user-attachments/assets/04a4a4f7-d8c0-42dd-b834-8c693067215c" />
+
+## FAQ
+
+### Is it safe to store my files here?
+EveryCrypt uses XChaCha20-Poly1305 for encryption and Argon2id for key derivation, which are considered secure by modern standards. However, no software is unhackable. For maximum safety:
+- Keep your OS updated and free of malware.
+- Use a strong, unique password (16+ characters).
+- Maintain offline backups of critical data.
+- Understand that if you lose your password, data recovery is mathematically impossible.
+
+### Can I recover my password if I forget it?
+**No.** EveryCrypt does not store passwords or send them anywhere. The encryption keys are derived solely from your password using Argon2id. If the password is lost, the data is permanently inaccessible. There is no "backdoor" or "reset" mechanism.
+
+### Can I use this with cloud storage (Dropbox, Google Drive, etc.)?
+Not recommended. EveryCrypt creates a single monolithic container file. Cloud sync services may corrupt large binary files during partial uploads or fail to detect changes efficiently.
+
+### What happens if the container gets corrupted?
+The container format includes integrity checks (HMAC + Poly1305 tags) for every chunk. If corruption occurs, decryption will fail safely without exposing partial plaintext. Always keep backups; encrypted containers have zero redundancy.
+
+### Does it support multi-user access?
+No. EveryCrypt is designed as a personal vault. Sharing requires sharing the password, which compromises security. For team collaboration, use dedicated secret management or shared encrypted volumes with proper access controls.
+
+### Why Rust instead of Python/C++?
+Rust provides memory safety guarantees at compile time, preventing entire classes of vulnerabilities (buffer overflows, use-after-free) common in C/C++. Unlike Python, it has no garbage collector pauses and compiles to native code for better performance. The rewrite preserves the original design while eliminating runtime risks.
+
+### What is the "Duress Mode"?
+Duress mode allows creating a hidden decoy container accessible via a different password. When coerced, you can reveal the decoy password, which opens a plausible but less sensitive vault. The real container remains undetectable. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for detailed usage scenarios.
