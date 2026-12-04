@@ -36,6 +36,16 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 * **[unicode-normalization](https://crates.io/crates/unicode-normalization)** – Ensures consistent filename handling and prevents Unicode-based obfuscation attacks.
 * **[thiserror](https://crates.io/crates/thiserror)** – Provides clear, typed error handling for better debugging and reliability.
 
+## Install
+Linux 
+```
+curl -fsSL https://raw.githubusercontent.com/evphrate/everycrypt/main/install/linux.sh | bash
+```
+Windows
+```
+iwr -useb https://raw.githubusercontent.com/evphrate/everycrypt/main/install/windows.ps1 | iex
+```
+
 ## FAQ
 
 ### Is it safe to store my files here?
