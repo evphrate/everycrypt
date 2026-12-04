@@ -37,6 +37,7 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 * **[thiserror](https://crates.io/crates/thiserror)** – Provides clear, typed error handling for better debugging and reliability.
 
 ## Install
+Self-compilation allows you to compile a file directly on your system, regardless of releases.
 Linux 
 ```
 curl -fsSL https://raw.githubusercontent.com/evphrate/everycrypt/main/install/linux.sh | bash
