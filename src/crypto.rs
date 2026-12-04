@@ -1,33 +1,4 @@
-//! EveryCrypt Core — v5.7
-//!
-//! # Security model
-//!
-//! * XChaCha20-Poly1305 AEAD for metadata and file blobs.
-//! * Argon2id (v0x13) + HKDF-SHA256 with four domain-separated keys.
-//! * Header HMAC verified before any payload decryption.
-//! * The final chunk must carry the last-chunk nonce marker; truncation fails.
-//! * Blob AAD binds ciphertext to container_id + stored_name.
-//! * FileEntry.sha256 binds metadata to plaintext content (anti-rollback).
-//! * Per-container random salts for public/pepper config MACs.
-//! * Throttle is ADVISORY: random per-container key, not password-derived.
-//!   Deleting its files resets it. The real barrier is Argon2id cost.
-//! * Decrypt enforces output-size and chunk-count ceilings.
-//! * Untrusted KDF header parameters are capped before use.
-//!
-//! # Trust boundaries
-//!
-//! * `public.ecpub` and `pepper.ecfg` are read WITHOUT MAC verification before
-//!   unlock. Their contents are DISPLAY ONLY and must never reach a filesystem
-//!   operation. Use the stored PathBuf from `list_containers` for FS work.
-//! * `sanitize_display_name` is for rendering only.
-//!
-//! # Platform limits (not fixable here)
-//!
-//! * memsafe on Windows: pages are locked and wiped on drop, but remain readable
-//!   when idle; no core-dump exclusion. Unix adds PROT_NONE + MADV_DONTDUMP.
-//! * GUI text widgets may retain password plaintext in framework buffers.
-//! * `shred_and_remove` is best-effort overwrite, NOT secure erase on
-//!   SSD / CoW / journalling filesystems.
+//! EveryCrypt Core — v1.0.0 
 
 #![allow(dead_code)]
 
