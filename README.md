@@ -6,6 +6,16 @@ Feel free to copy files, distribute, fork, review the code, but always keep the 
 
 Fork of an earlier development in Python. Rewritten from scratch, preserving the original idea of ​​containerization.
 
+Download for
+<a href="https://github.com/evphrate/everycrypt/releases/download/v1.0.0/everycrypt-linux-v1.0.0-x86-64.elf" target="_blank" rel="noopener noreferrer">
+  <button type="button">GNU/Linux</button>
+</a>
+<a href="https://github.com/evphrate/everycrypt/releases/download/v1.0.0/everycrypt-windows-v1.0.0-x86-64.exe" target="_blank" rel="noopener noreferrer">
+  <button type="button">Windows</button>
+</a>
+
+
+
 <a href="https://commons.wikimedia.org/wiki/File:ChaCha20-Poly1305_Encryption.svg" title="Morz25, CC BY-SA 4.0, via Wikimedia Commons"><img width="600" height="456" src="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/960px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail" srcset="https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/330px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 330w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/500px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 500w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/960px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 960w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/1280px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 1280w, https://thumb.wikimedia.org/wikipedia/commons/thumb/5/55/ChaCha20-Poly1305_Encryption.svg/3840px-ChaCha20-Poly1305_Encryption.svg.png?utm_source=commons.wikimedia.org&amp;utm_campaign=index&amp;utm_content=thumbnail 3840w" sizes="auto" loading="lazy" alt="ChaCha20-Poly1305 Encryption"></a>
 
 ## Libraries used:
