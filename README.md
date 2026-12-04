@@ -2,6 +2,7 @@
 
 ### Free independent open source file encryptor in the Rust language on XChaCha20-Poly1305 and Argon2id and interface on Slint.
 ### The application does not use the Internet. It does not connect to any servers and never transmits anything about you and cannot do this architecturally.
+Feel free to copy files, distribute, fork, review the code, but always keep the code open source and do not sell it.
 
 Fork of an earlier development in Python. Rewritten from scratch, preserving the original idea of ​​containerization.
 
