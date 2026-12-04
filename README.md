@@ -36,13 +36,6 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 * **[unicode-normalization](https://crates.io/crates/unicode-normalization)** – Ensures consistent filename handling and prevents Unicode-based obfuscation attacks.
 * **[thiserror](https://crates.io/crates/thiserror)** – Provides clear, typed error handling for better debugging and reliability.
 
-# Screenshots
-<img width="1040" height="539" src="https://github.com/user-attachments/assets/dd3008c3-0c88-4fc5-a5d7-1897eb16888e" />
-<img width="1239" height="860" src="https://github.com/user-attachments/assets/74a3143c-9706-431c-a1f3-f870a7d79889" />
-<img width="1028" height="412" src="https://github.com/user-attachments/assets/a2614d25-3f16-4a18-89da-729af6ca889a" />
-<img width="581" height="393" src="https://github.com/user-attachments/assets/7a1336f4-6771-49fb-be96-b32c654b6cfb" />
-<img width="1039" height="733" src="https://github.com/user-attachments/assets/04a4a4f7-d8c0-42dd-b834-8c693067215c" />
-
 ## FAQ
 
 ### Is it safe to store my files here?
@@ -68,4 +61,9 @@ No. EveryCrypt is designed as a personal vault. Sharing requires sharing the pas
 Rust provides memory safety guarantees at compile time, preventing entire classes of vulnerabilities (buffer overflows, use-after-free) common in C/C++. Unlike Python, it has no garbage collector pauses and compiles to native code for better performance. The rewrite preserves the original design while eliminating runtime risks.
 
 ### What is the "Duress Mode"?
-Duress mode allows creating a hidden decoy container accessible via a different password. When coerced, you can reveal the decoy password, which opens a plausible but less sensitive vault. The real container remains undetectable. See [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) for detailed usage scenarios.
+Duress mode allows creating a hidden decoy container accessible via a different password. When coerced, you can reveal the decoy password, which opens a plausible but less sensitive vault. The real container remains undetectable. See [THREAT_MODEL.md](/THREAT_MODEL.md) for detailed usage scenarios.
+
+
+# Screenshots
+<img width="1040" height="539" src="https://github.com/user-attachments/assets/dd3008c3-0c88-4fc5-a5d7-1897eb16888e" />
+<img width="1239" height="860" src="https://github.com/user-attachments/assets/74a3143c-9706-431c-a1f3-f870a7d79889" />
