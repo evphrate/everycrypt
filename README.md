@@ -38,14 +38,15 @@ Fork of an earlier development in Python. Rewritten from scratch, preserving the
 
 ## Install
 Self-compilation allows you to compile a file directly on your system, regardless of releases.
-Linux 
+# Linux 
 ```
 curl -fsSL https://raw.githubusercontent.com/evphrate/everycrypt/main/install/linux.sh | bash
 ```
-Windows
+# Windows
 ```
 iwr -useb https://raw.githubusercontent.com/evphrate/everycrypt/main/install/windows.ps1 | iex
 ```
+or from releases.
 
 ## FAQ
 
