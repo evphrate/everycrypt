@@ -1,4 +1,5 @@
 # EveryCrypt Reborn
+<img width="4239" height="999" alt="shield_999dp_E3E3E3_FILL0_wght300_GRAD200_opsz48" src="https://github.com/user-attachments/assets/5de010f6-eecc-4b95-b21b-ac18bdb5a433" />
 
 ### Free independent open source file encryptor in the Rust language on XChaCha20-Poly1305 and Argon2id and interface on Slint.
 ### The application does not use the Internet. It does not connect to any servers and never transmits anything about you and cannot do this architecturally.
