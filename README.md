@@ -1,5 +1,5 @@
 # EveryCrypt Reborn
-<img width="3985" height="846" alt="shield_999dp_E3E3E3_FILL0_wght300_GRAD200_opsz48" src="https://github.com/user-attachments/assets/3b8f70c0-771d-4b17-a333-330590969ea3" />
+<img width="3985" height="846" alt="shield_999dp_E3E3E3_FILL0_wght300_GRAD200_opsz48" src="https://evphrate.github.io/everycrypt-r/static/large-logo-gw.png" />
 
 
 ### Free independent open source file encryptor in the Rust language on XChaCha20-Poly1305 and Argon2id and interface on Slint.
