@@ -3,7 +3,7 @@
 
 
 ### Free independent open source file encryptor in the Rust language on XChaCha20-Poly1305 and Argon2id and interface on Slint.
-> The official website is only [evphrate.github.io/everycrypt-r/](https://evphrate.github.io/everycrypt-r/). Always check the page from which you are offered to download the program. This is the only official up-to-date repository of the program, the everycrypt/everycrypt repo is an old alpha version, it's not secure, don't use it.
+> The official website is only [evphrate.github.io/everycrypt-r/](https://evphrate.github.io/everycrypt-r/). Always check the page from which you are offered to download the program. This is the only official up-to-date repository of the program, the everycrypt/windows repo is an old alpha version, it's not secure, don't use it.
 #### The application does not use the Internet. It does not connect to any servers and never transmits anything about you and cannot do this architecturally.
 Feel free to copy files, distribute, fork, review the code, but always keep the code open source and do not sell it.
 Fork of an earlier development in Python. Rewritten from scratch, preserving the original idea of ​​containerization.
